@@ -14,13 +14,10 @@ def main(argv: list[str] | None = None) -> None:
     p_train = sub.add_parser("train", help="train the baseline and the LSTM on one subset")
     p_train.add_argument("--subset", required=True, choices=SUBSETS)
     p_train.add_argument("--scaling", default="condition", choices=["condition", "global"])
-    p_train.add_argument("--no-mlflow", action="store_true", help="skip MLflow logging")
     p_anomaly = sub.add_parser("anomaly", help="fit and evaluate the health monitor on one subset")
     p_anomaly.add_argument("--subset", required=True, choices=SUBSETS)
     sub.add_parser("transfer", help="apply each subset's models to every subset's test engines")
-    sub.add_parser("report", help="write reports/results.md from the JSON reports")
-    p_all = sub.add_parser("all", help="download, train everything, fit monitors, transfer and report")
-    p_all.add_argument("--no-mlflow", action="store_true", help="skip MLflow logging")
+    sub.add_parser("all", help="download, train everything, fit monitors and run the transfer test")
     p_serve = sub.add_parser("serve", help="start the prediction API")
     p_serve.add_argument("--subset", default=None, choices=SUBSETS, help="which saved models to serve")
     p_serve.add_argument("--host", default="127.0.0.1")
@@ -35,27 +32,23 @@ def main(argv: list[str] | None = None) -> None:
         print("data in", data.download(cfg))
     elif args.command == "train":
         from rul import train
-        train.train_subset(cfg, args.subset, args.scaling, track=not args.no_mlflow)
+        train.train_subset(cfg, args.subset, args.scaling)
     elif args.command == "anomaly":
         from rul import anomaly
         anomaly.run_anomaly(cfg, args.subset)
     elif args.command == "transfer":
         from rul import transfer
         transfer.transfer_matrix(cfg)
-    elif args.command == "report":
-        from rul import report
-        print(report.build_report(cfg))
     elif args.command == "all":
-        from rul import anomaly, data, report, train, transfer
+        from rul import anomaly, data, train, transfer
         data.download(cfg)
         for subset in cfg["data"]["subsets"]:
-            train.train_subset(cfg, subset, "condition", track=not args.no_mlflow)
+            train.train_subset(cfg, subset, "condition")
             anomaly.run_anomaly(cfg, subset)
         for subset in ("FD002", "FD004"):  # the two subsets with several operating conditions
             if subset in cfg["data"]["subsets"]:
-                train.train_subset(cfg, subset, "global", track=not args.no_mlflow)
+                train.train_subset(cfg, subset, "global")
         transfer.transfer_matrix(cfg)
-        print(report.build_report(cfg))
     elif args.command == "serve":
         import uvicorn
 

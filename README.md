@@ -3,115 +3,88 @@
 [![ci](https://github.com/Theavinash02/Turbosense/actions/workflows/ci.yml/badge.svg)](https://github.com/Theavinash02/Turbosense/actions/workflows/ci.yml)
 [![Demo on Hugging Face](https://img.shields.io/badge/demo-Hugging%20Face-yellow)](https://huggingface.co/spaces/theavinash02/turbosense)
 
-Predicts how many flight cycles a jet engine has left before failure, from its sensor history, on NASA's
-C-MAPSS dataset. It also raises an early-warning alarm when an engine starts to drift from its healthy state,
-without using any failure labels.
+Predicts how many flight cycles a jet engine has left before failure from its sensor history, and raises an alarm
+when the engine drifts from its own healthy state. Trained on NASA's C-MAPSS simulated engines.
 
 **Live demo:** [huggingface.co/spaces/theavinash02/turbosense](https://huggingface.co/spaces/theavinash02/turbosense)
 
-**Stack:** PyTorch (LSTM), LightGBM, pandas, MLflow, FastAPI, Docker, GitHub Actions, Gradio.
+Built with PyTorch, LightGBM, pandas, FastAPI and Gradio.
 
-## Highlights
+## How it works
 
-- **About 14.5 cycles RMSE on all four subsets.** The LSTM beats the LightGBM baseline on each one,
-  including the two with six operating conditions.
-- **No data leakage.** Data is split by engine, not by row. A random row split would have reported 9.75 cycles for
-  a model that really scores 15.83 on unseen engines.
-- **Per-condition scaling.** Standardising sensors within each operating condition cuts FD004 error
-  from 19.28 to 14.52.
-- **Unsupervised health monitor.** It raised an alarm on every held-out engine before failure, a median of
-  64.5 to 76.5 cycles ahead.
-- **Production pieces.** MLflow tracking, a FastAPI service in Docker, 27 tests and CI on every push.
+1. **Label:** cycles left until failure, capped at 125, because early readings say nothing about distant failure.
+2. **Split:** whole engines are held out, never single rows. On FD001 a random row split reports 9.75 cycles of
+   error for a model that scores 15.83 on unseen engines.
+3. **Scale:** each sensor is standardised within its operating condition (altitude, speed, throttle).
+4. **Predict:** a 2-layer LSTM reads the last 30 cycles of 14 sensors. LightGBM on rolling statistics is the baseline.
+5. **Monitor:** a separate check measures how far the sensors have moved from the engine's first 20 cycles
+   (Mahalanobis distance) and alarms after five cycles in a row above a threshold.
 
 ## Results
 
-LSTM: mean of 3 seeds ± one standard deviation. RMSE is against true RUL capped at 125 cycles. Full tables are
-in [reports/results.md](reports/results.md).
+Test RMSE in cycles, with true remaining life capped at 125. LSTM is the mean of 3 seeds ± one standard deviation.
 
-| Subset | Conditions / fault modes | Test engines | LightGBM RMSE | LSTM RMSE |
+| Subset | Conditions / fault modes | Test engines | LightGBM | LSTM |
 | --- | --- | --- | --- | --- |
 | FD001 | 1 / 1 | 100 | 15.88 | 14.40 ± 0.23 |
 | FD002 | 6 / 1 | 259 | 15.78 | 14.29 ± 0.26 |
 | FD003 | 1 / 2 | 100 | 17.37 | 14.65 ± 0.59 |
 | FD004 | 6 / 2 | 248 | 18.01 | 14.52 ± 0.44 |
 
-**Transfer.** A model trained on FD004, the broadest subset, scores 14.3 to 16.4 on all four test sets. Models
-trained on narrower subsets fail on conditions they never saw: for example, the FD001 model scores 46.2 on FD004.
+- **Scaling matters most.** With one global scaler instead of one per condition, FD004 error rises from 14.52 to 19.28.
+- **Broad training data transfers.** The FD004 model scores 14.3 to 16.4 on all four test sets. The FD001 model
+  scores 46.2 on FD004. This is why the API and the demo use the FD004 model.
+- **The monitor** caught every held-out engine, a median of 64.5 to 76.5 cycles before failure. 0% to 10% of engines
+  got an alarm while still healthy.
 
-**Health monitor.** This compares each engine's sensors with its own first 20 cycles, using the Mahalanobis
-distance. It caught 100% of validation engines before failure, and 0% to 10% of them got an alarm while still
-healthy. A fleet-average baseline caught only 46% to 90%.
+All tables are in [reports/results.md](reports/results.md).
 
-## How it works
-
-1. **Labels:** remaining cycles to failure, capped at 125, because early sensor readings carry no information
-   about distant failure.
-2. **Split:** whole engines are held out for validation, and a check fails the run if any engine appears on
-   both sides.
-3. **Scaling:** each sensor is standardised within its operating condition, using training engines only.
-4. **Features:** 30-cycle sliding windows of 14 sensors.
-5. **Models:** a LightGBM baseline on rolling statistics, and a 2-layer LSTM with early stopping. Both are
-   scored by RMSE and the NASA score, which penalises late predictions more than early ones.
-6. **Monitor:** an alarm fires after five cycles in a row above a threshold fitted on healthy cycles.
-
-## Quick start
+## Run it
 
 ```bash
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e ".[train,api,dev]"
-rul all          # download data, train all subsets, fit monitors, transfer test, report (~16 min on CPU)
-pytest -q        # tests run on synthetic engines, no download needed
+rul all          # download data, train, fit monitors, transfer test (~16 min on CPU)
+pytest -q        # uses synthetic engines, no download needed
 ```
 
-Settings are in [configs/default.yaml](configs/default.yaml). Runs are logged to MLflow; open the UI with
-`mlflow ui --backend-store-uri sqlite:///mlflow.db`.
+Settings are in [configs/default.yaml](configs/default.yaml). The FD004 models are committed, so the API and the demo
+work without training.
 
-## Prediction API
-
-The trained FD004 models are committed, so the API runs without training first.
+**API**
 
 ```bash
-rul serve        # http://127.0.0.1:8000, interactive docs at /docs
+rul serve        # http://127.0.0.1:8000/docs
 curl -X POST localhost:8000/predict -H "Content-Type: application/json" -d @examples/request.json
 ```
 
-The response gives the predicted cycles left, the spread across the 3 seeds, and the health-monitor score
-and alarm. See [examples/response.json](examples/response.json) for the full output.
+It returns the predicted cycles left, the spread across the 3 seeds and the monitor's alarm
+([example](examples/response.json)).
 
-With Docker:
-
-```bash
-docker build -t turbofan-rul .
-docker run --rm -p 8000:8000 turbofan-rul
-```
-
-## Demo app
-
-`space/` is the self-contained Gradio app behind the live demo. To run it locally:
+**Demo**
 
 ```bash
-cd space && pip install -r requirements.txt gradio && python app.py   # http://127.0.0.1:7860
+pip install -r space/requirements.txt gradio
+python space/app.py    # http://127.0.0.1:7860
 ```
 
-## Project layout
+To update the live demo, upload the app together with the code, models and settings it uses:
 
-```
-src/rul/      data, scaling, windows, model, train, evaluate, anomaly, inference, api, cli
-configs/      all settings and seeds
-models/       FD004 weights, scaler and health monitor used for serving
-reports/      metrics per run and results.md
-notebooks/    exploration notebooks with outputs
-tests/        unit, API and end-to-end tests
-space/        Gradio demo app for Hugging Face Spaces
+```bash
+hf upload theavinash02/turbosense space . --repo-type space
+hf upload theavinash02/turbosense src/rul rul --repo-type space
+hf upload theavinash02/turbosense models/FD004_condition models/FD004_condition --repo-type space
+hf upload theavinash02/turbosense configs configs --repo-type space
 ```
 
 ## Limitations
 
-- C-MAPSS is simulated: real fleets have missing sensors, maintenance events and changing conditions.
+- C-MAPSS is simulated. Real fleets have missing sensors, maintenance events and changing conditions.
 - Predictions stop at 125 cycles, and there is no uncertainty interval.
-- The monitor's settings were not tuned, and it needs each engine's history from its first cycle.
+- The monitor's threshold is fitted on cycles with at least 125 left, so it needs engines with a known failure date.
+  It also needs each engine's history from its first cycle.
 
 ## Data and license
 
-Data: NASA C-MAPSS turbofan degradation simulation (Saxena et al., PHM08, 2008). It is downloaded by
-`rul download` and is not committed to this repository. Code: MIT, see [LICENSE](LICENSE).
+NASA C-MAPSS turbofan degradation simulation (Saxena et al., PHM08, 2008). `rul download` fetches it; only the FD004
+test engines are committed, for the demo. Code: MIT, see [LICENSE](LICENSE).

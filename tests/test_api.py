@@ -1,8 +1,12 @@
+import json
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
 from rul import anomaly, train
 from rul.api import create_app
+from rul.config import load_config
 
 from .conftest import SENSORS, make_cfg, make_engines, write_subset
 
@@ -11,7 +15,7 @@ from .conftest import SENSORS, make_cfg, make_engines, write_subset
 def client(tmp_path_factory):
     cfg = make_cfg(tmp_path_factory.mktemp("api"))
     write_subset(cfg)
-    train.train_subset(cfg, "FD001", "condition", track=False)
+    train.train_subset(cfg, "FD001", "condition")
     anomaly.run_anomaly(cfg, "FD001")
     return TestClient(create_app(cfg, "FD001"))
 
@@ -60,3 +64,14 @@ def test_bad_requests_are_rejected(client):
     assert missing.status_code == 422 and "s3" in missing.text
     out_of_order = history()[::-1]
     assert client.post("/predict", json={"cycles": out_of_order}).status_code == 422
+
+
+def test_committed_models_reproduce_the_example():
+    root = Path(__file__).parents[1]
+    cfg = load_config(root / "configs" / "default.yaml")
+    cfg["paths"]["models"] = root / "models"
+    request = json.loads((root / "examples" / "request.json").read_text())
+    expected = json.loads((root / "examples" / "response.json").read_text())
+    body = TestClient(create_app(cfg)).post("/predict", json=request).json()
+    assert body["rul_cycles"] == pytest.approx(expected["rul_cycles"], abs=0.01)
+    assert body["anomaly"]["alarm"] == expected["anomaly"]["alarm"]

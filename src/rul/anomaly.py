@@ -1,7 +1,4 @@
-"""Unsupervised health monitor: how far has an engine moved from its own healthy baseline?
-
-It is fitted on early-life cycles only, uses no failure labels, and is separate from the RUL model.
-"""
+"""Health monitor: how far has an engine moved from its own early-life baseline? Separate from the RUL model."""
 
 import json
 from pathlib import Path
@@ -13,11 +10,8 @@ import pandas as pd
 class HealthMonitor:
     """Mahalanobis distance of an engine's smoothed sensors from its own early-life baseline.
 
-    - Each engine's baseline is the mean of its first `baseline` cycles (0 = compare with the fleet mean).
-    - The distance uses the covariance of healthy training residuals.
-    - An alarm fires once the distance has been above the threshold for `persist` cycles in a row.
-
-    Frames must be scaled and sorted by unit and cycle, with each engine's history starting at its first cycle.
+    The baseline is the mean of the engine's first `baseline` cycles (0 = compare with the fleet mean).
+    Frames must be scaled and sorted by unit and cycle, with each history starting at the engine's first cycle.
     """
 
     def __init__(self, sensors: list[str], smooth: int = 10, baseline: int = 20, quantile: float = 0.99,
@@ -34,7 +28,7 @@ class HealthMonitor:
         return x
 
     def fit(self, train: pd.DataFrame, healthy_rul: int) -> "HealthMonitor":
-        """Fit on training rows with at least `healthy_rul` cycles left, after the baseline period."""
+        """Fit on healthy training rows: at least `healthy_rul` cycles left. This needs the failure labels."""
         x = self.residuals(train)
         healthy = ((train["rul"] >= healthy_rul) & (train.groupby("unit").cumcount() >= self.baseline)).to_numpy()
         self.mean = x[healthy].mean(axis=0)

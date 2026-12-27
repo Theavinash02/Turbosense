@@ -1,9 +1,4 @@
-"""HTTP service: send an engine's sensor history, get its remaining useful life and health status.
-
-Run with `rul serve`, or `uvicorn rul.api:create_app --factory`.
-"""
-
-import os
+"""Prediction API. Run with `rul serve`."""
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException
@@ -50,7 +45,7 @@ class PredictResponse(BaseModel):
 
 def create_app(cfg: dict | None = None, subset: str | None = None) -> FastAPI:
     cfg = cfg or load_config()
-    subset = subset or os.environ.get("RUL_SUBSET") or cfg["serve"]["subset"]
+    subset = subset or cfg["serve"]["subset"]
     predictor = Predictor(cfg, subset)
     app = FastAPI(title="Turbofan remaining useful life", version="0.1.0")
 

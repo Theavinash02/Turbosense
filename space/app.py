@@ -15,16 +15,14 @@ from rul.data import COLUMNS, add_condition
 from rul.inference import Predictor
 from rul.model import predict
 
-ROOT = Path(__file__).parent
+DATA = Path(__file__).parent / "data"
 SUBSET = "FD004"
 
-cfg = load_config(ROOT / "configs" / "default.yaml")
-cfg["paths"]["models"] = ROOT / "models"
-predictor = Predictor(cfg, SUBSET)
+predictor = Predictor(load_config(), SUBSET)
 CAP, WINDOW = predictor.cap, predictor.window
 
-TEST = add_condition(pd.read_csv(ROOT / "data" / f"test_{SUBSET}.txt", sep=r"\s+", header=None, names=COLUMNS))
-TRUE_RUL = pd.read_csv(ROOT / "data" / f"RUL_{SUBSET}.txt", header=None)[0].to_numpy()
+TEST = add_condition(pd.read_csv(DATA / f"test_{SUBSET}.txt", sep=r"\s+", header=None, names=COLUMNS))
+TRUE_RUL = pd.read_csv(DATA / f"RUL_{SUBSET}.txt", header=None)[0].to_numpy()
 LENGTHS = TEST.groupby("unit").size()
 ENGINES = [(f"Engine {u} ({LENGTHS[u]} flights recorded)", int(u)) for u in LENGTHS.index]
 NEAR_LIMIT = 50
@@ -183,9 +181,9 @@ there is more to see.
 line is their average and the shaded band is their lowest and highest answer. That band is a rough spread, not
 a confidence interval.
 
-**Health monitor.** A separate, unsupervised check that uses no failure data. It measures how far the engine's
-sensors have moved from its own first {predictor.monitor.baseline} flights, and raises an alarm after
-{predictor.monitor.persist} flights in a row above a threshold.
+**Health monitor.** A separate check that measures how far the engine's sensors have moved from its own first
+{predictor.monitor.baseline} flights. It raises an alarm after {predictor.monitor.persist} flights in a row above a
+threshold fitted on healthy flights of the training engines.
 
 **Limits.**
 - The model's answers stop at {CAP} flights. A healthy engine reads as "at least {CAP}".
