@@ -17,19 +17,11 @@ short_description: Predict flights left before a jet engine fails
 Pick a NASA C-MAPSS test engine and replay its sensor history. The demo shows:
 
 - **Predicted remaining flights** from three PyTorch LSTM models, next to NASA's true answer.
-- **A health monitor**: an unsupervised alarm that fires when the engine drifts from its own early flights.
+- **A health monitor**: an alarm that fires when the engine drifts from its own early flights.
 
 The models were trained on the FD004 training engines only; every engine here is from the held-out test set.
 
-## Files
-
-| Path | What it is |
-| --- | --- |
-| `app.py` | The Gradio app |
-| `rul/` | Inference code copied from the main project (scaler, model, health monitor) |
-| `models/FD004_condition/` | Three LSTM weights, the scaler and the health monitor |
-| `data/` | FD004 test engines and their true remaining life (NASA C-MAPSS) |
-| `configs/default.yaml` | Model settings |
+Code and training: [github.com/Theavinash02/Turbosense](https://github.com/Theavinash02/Turbosense)
 
 ## Limits
 

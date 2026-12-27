@@ -69,11 +69,9 @@ def fit_lightgbm(cfg: dict, prepared: dict) -> dict:
     return {"val_rmse": rmse(prepared["val"]["y"], val_pred), **test_metrics(prepared["rul"], pred, cap)}
 
 
-def train_subset(cfg: dict, subset: str, scaling: str = "condition", track: bool = True) -> dict:
-    """Train the baseline and one LSTM per seed on a subset; save models, a report and MLflow runs."""
+def train_subset(cfg: dict, subset: str, scaling: str = "condition") -> dict:
+    """Train the baseline and one LSTM per seed on a subset; save the models and a JSON report."""
     sensors, window, cap = cfg["features"]["sensors"], cfg["features"]["window"], cfg["labels"]["rul_cap"]
-    if track:
-        from rul import tracking  # imported here so serving does not need MLflow
     prepared = prepare(cfg, subset, scaling)
     out_dir = model_dir(cfg, subset, scaling)
     prepared["scaler"].save(out_dir / "scaler.json")
@@ -83,10 +81,6 @@ def train_subset(cfg: dict, subset: str, scaling: str = "condition", track: bool
               "val_engines": int(prepared["val"]["unit"].nunique()),
               "conditions": int(prepared["train"]["condition"].nunique()),
               "lightgbm": fit_lightgbm(cfg, prepared), "lstm": []}
-    if track:
-        tracking.log_run(cfg, f"{subset}-{scaling}-lightgbm",
-                         {"subset": subset, "scaling": scaling, "model": "lightgbm", **cfg["lightgbm"]},
-                         result["lightgbm"])
 
     Xtr, ytr = all_windows(prepared["train"], sensors, window)
     Xva, yva = all_windows(prepared["val"], sensors, window)
@@ -102,12 +96,6 @@ def train_subset(cfg: dict, subset: str, scaling: str = "condition", track: bool
         print(f"{subset} [{scaling}] seed {seed}: {len(history)} epochs, "
               f"train MSE {history[0]['train_mse']:.4f} -> {history[-1]['train_mse']:.4f}, "
               f"val RMSE {best_val:.2f}, test RMSE {metrics['rmse_capped']:.2f} (capped)")
-        if track:
-            tracking.log_run(cfg, f"{subset}-{scaling}-lstm-seed{seed}",
-                             {"subset": subset, "scaling": scaling, "model": "lstm", "seed": seed,
-                              "window": window, "rul_cap": cap, "n_sensors": len(sensors), **cfg["lstm"]},
-                             metrics, history=history,
-                             artifacts=[out_dir / f"lstm_seed{seed}.pt", out_dir / "scaler.json"])
 
     reports = cfg["paths"]["reports"]
     reports.mkdir(parents=True, exist_ok=True)

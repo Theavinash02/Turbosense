@@ -49,7 +49,6 @@ def make_cfg(tmp_path) -> dict:
         "lightgbm": {"n_estimators": 50, "learning_rate": 0.1, "num_leaves": 7, "min_child_samples": 5},
         "anomaly": {"smooth": 5, "baseline_cycles": 10, "quantile": 0.99, "persist": 3, "near_failure_rul": [10]},
         "serve": {"subset": "FD001"},
-        "mlflow": {"tracking_uri": f"sqlite:///{tmp_path / 'mlflow.db'}", "experiment": "test"},
     }
 
 

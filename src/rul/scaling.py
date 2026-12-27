@@ -7,8 +7,8 @@ import pandas as pd
 class ConditionScaler:
     """Standardise sensors, either per operating condition or with one global mean and std.
 
-    Fit on training engines only. A condition that was not seen when fitting falls back to the
-    global statistics; `unseen_share_` records what share of the last transformed rows that was.
+    A condition not seen when fitting falls back to the global statistics; `unseen_share_` is the
+    share of the last transformed rows where that happened.
     """
 
     def __init__(self, sensors: list[str], mode: str = "condition"):

@@ -11,7 +11,7 @@ data:
   subsets: [FD001, FD002, FD003, FD004]
 
 labels:
-  # Targets above this many cycles are clipped (see README, "Design choices").
+  # Early sensor readings say nothing about distant failure, so targets are clipped here.
   rul_cap: 125
 
 split:
@@ -49,10 +49,6 @@ anomaly:
   near_failure_rul: [30, 50]
 
 serve:
-  # FD004 covers all six operating conditions and both fault modes (see README, transfer table).
+  # FD004 covers all six operating conditions and both fault modes (see reports/results.md).
   subset: FD004
 
-mlflow:
-  # Local SQLite store; view with: mlflow ui --backend-store-uri sqlite:///mlflow.db
-  tracking_uri: sqlite:///mlflow.db
-  experiment: turbofan-rul

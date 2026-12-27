@@ -1,4 +1,4 @@
-"""Loading saved models and scoring one engine. Imports only what serving needs (no LightGBM, no MLflow)."""
+"""Loading saved models and scoring one engine."""
 
 from pathlib import Path
 
