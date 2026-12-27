@@ -13,7 +13,7 @@ import spaces
 from rul.config import load_config
 from rul.data import COLUMNS, add_condition
 from rul.inference import Predictor
-from rul.model import predict
+from rul.model import default_device, predict
 
 DATA = Path(__file__).parent / "data"
 SUBSET = "FD004"
@@ -39,26 +39,40 @@ def prefix_windows(a: np.ndarray, window: int) -> np.ndarray:
     return np.stack([padded[i : i + window] for i in range(len(a))])
 
 
-@lru_cache(maxsize=64)
-@spaces.GPU(duration=10)  # Hugging Face ZeroGPU needs one decorated function; the small LSTMs run on CPU
-def trajectory(unit: int) -> pd.DataFrame:
-    """Score one test engine at every flight of its recorded history."""
-    df = TEST[TEST.unit == unit].sort_values("cycle").reset_index(drop=True)
-    scaled = predictor.scaler.transform(df)
-    X = prefix_windows(scaled[predictor.sensors].to_numpy(np.float32), WINDOW)
-    per_seed = np.stack([predict(m, X, CAP) for m in predictor.models])
+SCALED = predictor.scaler.transform(TEST)
+WINDOWS = np.concatenate([prefix_windows(g[predictor.sensors].to_numpy(np.float32), WINDOW)
+                          for _, g in SCALED.groupby("unit")])
+
+
+def run_models(device: str) -> np.ndarray:
+    """Return each model's prediction for every flight of every engine."""
+    return np.stack([predict(m.to(device), WINDOWS, CAP) for m in predictor.models])
+
+
+@spaces.GPU(duration=15)
+def run_models_on_gpu() -> np.ndarray:
+    return run_models(default_device())
+
+
+@lru_cache(maxsize=1)
+def trajectories() -> dict[int, pd.DataFrame]:
+    """Score all engines once and share the result, because Hugging Face limits GPU runs per visitor."""
+    try:
+        per_seed = run_models_on_gpu()
+    except Exception as error:  # GPU limit reached or GPU busy
+        print(f"GPU run failed, using the CPU: {error!r}")
+        per_seed = run_models("cpu")
+    flight, monitor = TEST["cycle"], predictor.monitor
+    score = monitor.score(SCALED)
+    ready = flight > monitor.baseline  # the first flights define the engine's own baseline
     out = pd.DataFrame({
-        "flight": df["cycle"].to_numpy(),
+        "unit": TEST["unit"], "flight": flight,
         "pred": per_seed.mean(axis=0), "pred_min": per_seed.min(axis=0), "pred_max": per_seed.max(axis=0),
+        # NASA gives the true remaining life at the last recorded flight; earlier flights count back from it.
+        "true": TRUE_RUL[TEST["unit"] - 1] + TEST.groupby("unit")["cycle"].transform("max") - flight,
+        "score": score.where(ready), "alarm": monitor.alarms(SCALED, score) & ready,
     })
-    # NASA gives the true remaining life at the last recorded flight; earlier flights count back from it.
-    out["true"] = TRUE_RUL[unit - 1] + (out["flight"].max() - out["flight"])
-    monitor = predictor.monitor
-    score = monitor.score(scaled)
-    ready = out["flight"] > monitor.baseline          # the first flights define the engine's own baseline
-    out["score"] = np.where(ready, score.to_numpy(), np.nan)
-    out["alarm"] = monitor.alarms(scaled, score).to_numpy() & ready.to_numpy()
-    return out
+    return {unit: t.drop(columns="unit").reset_index(drop=True) for unit, t in out.groupby("unit")}
 
 
 def base_layout(title: str, y_title: str, x_max: int) -> dict:
@@ -123,7 +137,7 @@ def first_alarm(t: pd.DataFrame, upto: int) -> int | None:
 
 
 def render(unit: int, upto: int):
-    t = trajectory(int(unit))
+    t = trajectories()[int(unit)]
     upto = int(min(max(upto, 1), t.flight.max()))
     now = t[t.flight == upto].iloc[0]
     at_cap = now.pred >= CAP - 1
